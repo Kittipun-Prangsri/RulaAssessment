@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 
 /**
@@ -8,13 +8,27 @@ import { auth } from '../lib/firebase';
  * หน้าเข้าสู่ระบบ / ลงทะเบียนผู้ประเมิน RULA
  */
 export default function RulaAuth({ onAuthSuccess }) {
-  const [isRegister, setIsRegister] = useState(false);
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [isError, setIsError] = useState(false);
+
+  const handleLineLogin = () => {
+    const state = crypto.randomUUID();
+    sessionStorage.setItem('line_login_state', state);
+
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: import.meta.env.VITE_LINE_CHANNEL_ID,
+      redirect_uri: `${window.location.origin}/line/callback`,
+      state,
+      scope: 'profile openid email',
+    });
+    window.location.href = `https://access.line.me/oauth2/v2.1/authorize?${params.toString()}`;
+  };
 
   const handleAuth = async (e) => {
     e.preventDefault();
@@ -23,7 +37,10 @@ export default function RulaAuth({ onAuthSuccess }) {
     setIsError(false);
 
     try {
-      if (isRegister) {
+      if (mode === 'reset') {
+        await sendPasswordResetEmail(auth, email);
+        setMessage('ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว กรุณาตรวจสอบกล่องจดหมาย');
+      } else if (mode === 'register') {
         // ลงทะเบียนผู้ใช้ใหม่ผ่าน backend (สร้าง Firebase user + profile document พร้อมกัน)
         const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/register`, {
           method: 'POST',
@@ -37,7 +54,7 @@ export default function RulaAuth({ onAuthSuccess }) {
         }
 
         setMessage('ลงทะเบียนสำเร็จ! เข้าสู่ระบบได้ทันที');
-        setIsRegister(false);
+        setMode('login');
       } else {
         // เข้าสู่ระบบ
         const { user } = await signInWithEmailAndPassword(auth, email, password);
@@ -58,12 +75,12 @@ export default function RulaAuth({ onAuthSuccess }) {
         <header className="auth-header">
           <h2>ระบบประเมิน RULA</h2>
           <p className="auth-subtitle">
-            {isRegister ? 'สร้างบัญชีผู้ประเมินใหม่' : 'เข้าสู่ระบบผู้ประเมิน'}
+            {mode === 'register' ? 'สร้างบัญชีผู้ประเมินใหม่' : mode === 'reset' ? 'ตั้งรหัสผ่านใหม่' : 'เข้าสู่ระบบผู้ประเมิน'}
           </p>
         </header>
 
         <form onSubmit={handleAuth} className="auth-form">
-          {isRegister && (
+          {mode === 'register' && (
             <div className="auth-field">
               <label htmlFor="fullName">ชื่อ-นามสกุลจริง</label>
               <input
@@ -89,17 +106,29 @@ export default function RulaAuth({ onAuthSuccess }) {
             />
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="password">รหัสผ่าน</label>
-            <input
-              id="password"
-              type="password"
-              required
-              placeholder="รหัสผ่านอย่างน้อย 6 ตัวอักษร"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
+          {mode !== 'reset' && (
+            <div className="auth-field">
+              <label htmlFor="password">รหัสผ่าน</label>
+              <input
+                id="password"
+                type="password"
+                required
+                placeholder="รหัสผ่านอย่างน้อย 6 ตัวอักษร"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+          )}
+
+          {mode === 'login' && (
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => { setMode('reset'); setMessage(''); }}
+            >
+              ลืมรหัสผ่าน?
+            </button>
+          )}
 
           {message && (
             <div className={`auth-message ${isError ? 'error' : 'success'}`}>
@@ -108,21 +137,36 @@ export default function RulaAuth({ onAuthSuccess }) {
           )}
 
           <button type="submit" className="btn-primary auth-submit" disabled={loading}>
-            {loading ? 'กำลังดำเนินการ...' : isRegister ? 'ลงทะเบียน' : 'เข้าสู่ระบบ'}
+            {loading ? 'กำลังดำเนินการ...' : mode === 'register' ? 'ลงทะเบียน' : mode === 'reset' ? 'ส่งลิงก์ตั้งรหัสผ่านใหม่' : 'เข้าสู่ระบบ'}
           </button>
         </form>
 
+        {mode === 'login' && (
+          <>
+            <div className="auth-divider"><span>หรือ</span></div>
+            <button type="button" className="btn-line auth-submit" onClick={handleLineLogin}>
+              เข้าสู่ระบบด้วย LINE
+            </button>
+          </>
+        )}
+
         <div className="auth-footer">
-          <button
-            type="button"
-            className="btn-link"
-            onClick={() => {
-              setIsRegister(!isRegister);
-              setMessage('');
-            }}
-          >
-            {isRegister ? 'มีบัญชีอยู่แล้ว? เข้าสู่ระบบ' : 'ต้องการบัญชีใหม่? ลงทะเบียนผู้ประเมิน'}
-          </button>
+          {mode === 'reset' ? (
+            <button type="button" className="btn-link" onClick={() => { setMode('login'); setMessage(''); }}>
+              กลับไปเข้าสู่ระบบ
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => {
+                setMode(mode === 'register' ? 'login' : 'register');
+                setMessage('');
+              }}
+            >
+              {mode === 'register' ? 'มีบัญชีอยู่แล้ว? เข้าสู่ระบบ' : 'ต้องการบัญชีใหม่? ลงทะเบียนผู้ประเมิน'}
+            </button>
+          )}
         </div>
       </div>
     </div>

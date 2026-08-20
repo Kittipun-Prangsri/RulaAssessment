@@ -18,6 +18,9 @@ client/node_modules/
 server/.env
 client/.env
 
+# Firebase CLI local cache
+.firebase/
+
 # OS-specific files
 .DS_Store
 Thumbs.db

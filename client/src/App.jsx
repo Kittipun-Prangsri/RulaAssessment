@@ -5,6 +5,7 @@ import { auth, db } from './lib/firebase';
 import RulaAssessmentForm from './components/RulaAssessmentForm';
 import RulaDashboard from './components/RulaDashboard';
 import RulaAuth from './components/RulaAuth';
+import LineCallback from './components/LineCallback';
 import { RulaScoringService } from './lib/rulaScoringService';
 import rulaTables from './data/rulaTables.json';
 import './components/RulaAssessmentForm.css';
@@ -117,6 +118,11 @@ export default function App() {
 
   if (authLoading) return null;
 
+  // หน้า callback ที่ LINE redirect กลับมาหลังผู้ใช้กด "อนุญาต"
+  if (window.location.pathname === '/line/callback') {
+    return <LineCallback onAuthSuccess={(loggedInUser) => setUser(loggedInUser)} />;
+  }
+
   // หากผู้ใช้ยังไม่ได้ล็อกอิน ให้แสดงหน้าล็อกอิน/ลงทะเบียน
   if (!user) {
     return <RulaAuth onAuthSuccess={(loggedInUser) => setUser(loggedInUser)} />;
@@ -141,8 +147,8 @@ export default function App() {
           </nav>
 
           <div className="header-account">
-            <div className="account-avatar" aria-hidden="true">{(user.email || 'U').slice(0, 1).toUpperCase()}</div>
-            <div className="account-name"><span>ผู้ใช้งาน</span><b>{user.email}</b></div>
+            <div className="account-avatar" aria-hidden="true">{(user.displayName || user.email || 'U').slice(0, 1).toUpperCase()}</div>
+            <div className="account-name"><span>ผู้ใช้งาน</span><b>{user.displayName || user.email || 'ไม่ระบุชื่อ'}</b></div>
             <button className="logout-btn" onClick={handleLogout} title="ออกจากระบบ" aria-label="ออกจากระบบ">↗</button>
           </div>
         </div>

@@ -2,9 +2,6 @@
 
 const express = require('express');
 const cors = require('cors');
-const dotenv = require('dotenv');
-
-dotenv.config();
 
 // ============================================================
 // นำเข้า shared singleton (Firebase Admin client + RULA cache)
@@ -12,7 +9,6 @@ dotenv.config();
 const { loadRulaTables, getRulaTables, getCachedAt } = require('./rulaCache');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
@@ -50,23 +46,5 @@ app.post('/api/admin/reload-rula-tables', async (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 });
-
-// ============================================================
-// Startup: โหลดตาราง RULA ก่อน แล้วจึงเปิด server
-// ============================================================
-(async () => {
-  try {
-    await loadRulaTables();
-  } catch (err) {
-    console.error('💥 Fatal: Cannot start server without RULA tables:', err.message);
-    process.exit(1);
-  }
-
-  app.listen(PORT, () => {
-    console.log(`🚀 RULA Server running on http://localhost:${PORT}`);
-    console.log(`   Health: http://localhost:${PORT}/api/health`);
-    console.log(`   Reload tables: POST http://localhost:${PORT}/api/admin/reload-rula-tables`);
-  });
-})();
 
 module.exports = app;
