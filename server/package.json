@@ -2,22 +2,28 @@
   "name": "rula-server",
   "version": "1.0.0",
   "description": "RULA Assessment System — Express/Node.js Backend",
-  "main": "app.js",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
   "scripts": {
-    "start": "node app.js",
-    "dev": "nodemon app.js",
-    "test": "node --test tests/"
+    "start": "node local.js",
+    "dev": "nodemon local.js",
+    "test": "node --test tests/",
+    "migrate:firestore": "node scripts/migrate-to-firestore.js"
   },
   "keywords": ["rula", "ergonomics", "assessment"],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@supabase/supabase-js": "^2.45.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.3.1"
   },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.45.0",
     "nodemon": "^3.1.4"
   }
 }

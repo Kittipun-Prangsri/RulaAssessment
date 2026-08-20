@@ -1,20 +1,20 @@
 'use strict';
 
 /**
- * rulaCache.js — ตัวกลางเก็บ RULA tables cache และ Supabase admin client
- * แยกออกมาเพื่อป้องกัน circular dependency ระหว่าง app.js ↔ routes/
+ * rulaCache.js — ตัวกลางเก็บ RULA tables cache (โหลดจาก Firestore ตอน startup)
  */
 
-const { createClient } = require('@supabase/supabase-js');
+const { db } = require('./firebaseAdmin');
 
-// ============================================================
-// Supabase Admin Client
-// ============================================================
-const supabaseAdmin = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
-  { auth: { persistSession: false } }
-);
+// Firestore ห้ามเก็บ array ซ้อน array โดยตรง (matrix เป็น array 2 มิติ)
+// จึงเก็บเป็น { cols, flat } แล้วค่อยประกอบกลับเป็น 2D array ตอนโหลด
+function unflattenMatrix({ cols, flat }) {
+  const matrix = [];
+  for (let i = 0; i < flat.length; i += cols) {
+    matrix.push(flat.slice(i, i + cols));
+  }
+  return { matrix };
+}
 
 // ============================================================
 // In-Memory Cache
@@ -23,39 +23,28 @@ let _tables = null;
 let _cachedAt = null;
 
 async function loadRulaTables() {
-  console.log('📊 Loading RULA lookup tables from Supabase...');
+  console.log('📊 Loading RULA lookup tables from Firestore...');
   try {
-    const { data, error } = await supabaseAdmin
-      .from('rula_lookup_tables')
-      .select('table_name, data')
-      .eq('is_active', true)
-      .eq('version', 'v1');
+    const snap = await db.collection('config').doc('rulaTables').get();
+    if (!snap.exists) throw new Error('config/rulaTables document not found in Firestore');
 
-    if (error) throw error;
-    if (!data || data.length === 0) throw new Error('No active RULA lookup tables found in database');
-
-    const tables = {};
-    for (const row of data) {
-      tables[row.table_name] = row.data;
-    }
-
+    const data = snap.data();
     const required = ['table_a', 'table_b', 'table_c'];
     for (const key of required) {
-      if (!tables[key]) throw new Error(`Missing required table: ${key}`);
+      if (!data[key]) throw new Error(`Missing required table: ${key}`);
     }
 
-    // เพิ่ม action_levels จาก local JSON (DB ไม่เก็บ action_levels แยก table)
-    try {
-      const localJson = require('./data/rulaTables.json');
-      tables.action_levels = localJson.action_levels;
-    } catch (_) { /* ไม่บังคับ */ }
-
-    _tables = tables;
+    _tables = {
+      table_a: unflattenMatrix(data.table_a),
+      table_b: unflattenMatrix(data.table_b),
+      table_c: unflattenMatrix(data.table_c),
+      action_levels: data.action_levels || require('./data/rulaTables.json').action_levels,
+    };
     _cachedAt = new Date();
-    console.log(`✅ RULA tables loaded from Supabase. Cached at: ${_cachedAt.toISOString()}`);
+    console.log(`✅ RULA tables loaded from Firestore. Cached at: ${_cachedAt.toISOString()}`);
     return _tables;
   } catch (err) {
-    console.error('❌ Failed to load RULA tables from Supabase:', err.message);
+    console.error('❌ Failed to load RULA tables from Firestore:', err.message);
 
     // Fallback — โหลดจาก JSON file ในเครื่อง ให้ server ยังทำงานได้
     console.warn('⚠️  Falling back to local rulaTables.json');
@@ -80,4 +69,4 @@ function getCachedAt() {
   return _cachedAt;
 }
 
-module.exports = { supabaseAdmin, loadRulaTables, getRulaTables, getCachedAt };
+module.exports = { loadRulaTables, getRulaTables, getCachedAt };

@@ -1,0 +1,7 @@
+.env
+.env.*
+node_modules/**
+tests/**
+scripts/**
+local.js
+*.log

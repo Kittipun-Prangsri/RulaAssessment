@@ -734,6 +734,42 @@
   color: #115e59;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e2e8f0;
+}
+
+.btn-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #06c755;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-family: 'Sarabun', sans-serif;
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-line:hover {
+  background-color: #05a648;
+}
+
 @media (max-width: 720px) {
   .app-header-inner { min-height: auto; padding: 10px 14px; grid-template-columns: auto 1fr; gap: 10px; }
   .app-nav { justify-self: end; }.header-account { grid-column: 1 / -1; justify-self: stretch; justify-content: flex-end; padding-top: 8px; border-top: 1px solid #edf3f1; }.account-name { max-width: none; margin-right: auto; text-align: left; }.app-brand small { display: none; }

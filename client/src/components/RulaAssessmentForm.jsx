@@ -340,7 +340,7 @@ export default function RulaAssessmentForm({ onSubmit, onCreateAssessee, assesse
               <option value="">-- เลือกผู้ถูกประเมิน --</option>
               {assessees.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.full_name} {a.position ? `(${a.position})` : ''}
+                  {a.fullName} {a.position ? `(${a.position})` : ''}
                 </option>
               ))}
             </select>

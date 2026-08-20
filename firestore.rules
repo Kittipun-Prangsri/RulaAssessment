@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthed() {
+      return request.auth != null;
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
+    }
+
+    function myRole() {
+      return myProfile().role;
+    }
+
+    // departments: อ่านได้ทุกคนที่ login แล้ว (ใช้ dropdown เลือกแผนก), แก้ไขได้เฉพาะ super_admin
+    match /departments/{departmentId} {
+      allow read: if isAuthed();
+      allow write: if isAuthed() && myRole() == 'super_admin';
+    }
+
+    // profiles: อ่านได้ทุกคนที่ login แล้ว, แก้ไขได้เฉพาะเจ้าของ
+    match /profiles/{uid} {
+      allow read: if isAuthed();
+      allow create: if isAuthed();
+      allow update: if isAuthed() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    // assessees: อ่าน/สร้าง/แก้ไขได้ทุกคนที่ login แล้ว (เหมือน policy เดิม)
+    match /assessees/{assesseeId} {
+      allow read, create, update: if isAuthed();
+      allow delete: if false;
+    }
+
+    // assessments: อ่านได้ทุกคนที่ login แล้ว, สร้างได้เฉพาะของตัวเอง,
+    // ลบได้เฉพาะ draft ของตัวเอง
+    match /assessments/{assessmentId} {
+      allow read: if isAuthed();
+      allow create: if isAuthed() && request.resource.data.evaluatorId == request.auth.uid;
+      allow update: if isAuthed();
+      allow delete: if isAuthed()
+        && resource.data.evaluatorId == request.auth.uid
+        && resource.data.status == 'draft';
+
+      // assessment_steps เดิม — audit trail รายขั้นตอน (ยังไม่มีโค้ดเขียนใช้งานจริง)
+      match /steps/{stepId} {
+        allow read, write: if isAuthed();
+      }
+    }
+
+    // config/rulaTables: อ่านได้ทุกคนที่ login แล้ว, แก้ไขได้เฉพาะ super_admin
+    match /config/{configId} {
+      allow read: if isAuthed();
+      allow write: if isAuthed() && myRole() == 'super_admin';
+    }
+  }
+}

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 const RISK = {
   1: { label: 'ปกติ', detail: 'ยังอยู่ในเกณฑ์ยอมรับได้', color: 'mint' },
@@ -21,10 +23,12 @@ function Icon({ name, size = 20 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
-const getHighestLevel = (assessment) => Math.max(1, ...(assessment.assessment_sides || []).map((side) => side.action_level || 1));
-const getHighestScore = (assessment) => Math.max(0, ...(assessment.assessment_sides || []).map((side) => side.final_score || 0));
+const getSides = (assessment) => [assessment.sides?.right, assessment.sides?.left].filter(Boolean);
+const getHighestLevel = (assessment) => Math.max(1, ...getSides(assessment).map((side) => side.actionLevel || 1));
+const getHighestScore = (assessment) => Math.max(0, ...getSides(assessment).map((side) => side.finalScore || 0));
+const toDate = (value) => (value?.toDate ? value.toDate() : value ? new Date(value) : null);
 
-export default function RulaDashboard({ supabase, onNavigateToForm }) {
+export default function RulaDashboard({ onNavigateToForm }) {
   const [assessments, setAssessments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,13 +40,13 @@ export default function RulaDashboard({ supabase, onNavigateToForm }) {
     setLoading(true);
     setError('');
     try {
-      const { data, error: fetchError } = await supabase
-        .from('assessments')
-        .select(`id, task_description, assessed_at, status, assessees (full_name, position), assessment_sides (side, final_score, action_level, table_a_score, wrist_arm_score, table_b_score, neck_trunk_leg_score)`)
-        .eq('status', 'completed')
-        .order('assessed_at', { ascending: false });
-      if (fetchError) throw fetchError;
-      setAssessments(data || []);
+      const q = query(
+        collection(db, 'assessments'),
+        where('status', '==', 'completed'),
+        orderBy('assessedAt', 'desc')
+      );
+      const snap = await getDocs(q);
+      setAssessments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       console.error('Dashboard data error:', err);
       setError('ไม่สามารถโหลดข้อมูลสรุปได้ โปรดลองอีกครั้ง');
@@ -54,7 +58,7 @@ export default function RulaDashboard({ supabase, onNavigateToForm }) {
   useEffect(() => {
     fetchDashboardData();
 
-    // ดึงข้อมูลใหม่เมื่อผู้ใช้กลับมาที่แท็บ เพื่อให้รายการที่เพิ่มจาก Supabase
+    // ดึงข้อมูลใหม่เมื่อผู้ใช้กลับมาที่แท็บ เพื่อให้รายการที่เพิ่มจาก Firestore
     // หรือจากผู้ประเมินคนอื่นปรากฏโดยไม่ต้องออกจากระบบ
     const refreshOnFocus = () => fetchDashboardData();
     window.addEventListener('focus', refreshOnFocus);
@@ -79,8 +83,8 @@ export default function RulaDashboard({ supabase, onNavigateToForm }) {
 
   const filteredAssessments = useMemo(() => assessments.filter((item) => {
     const query = searchTerm.trim().toLowerCase();
-    const name = item.assessees?.full_name?.toLowerCase() || '';
-    const task = item.task_description?.toLowerCase() || '';
+    const name = item.assesseeName?.toLowerCase() || '';
+    const task = item.taskDescription?.toLowerCase() || '';
     const matchesSearch = !query || name.includes(query) || task.includes(query);
     const level = getHighestLevel(item);
     const matchesRisk = selectedRisk === 'all'
@@ -134,7 +138,7 @@ export default function RulaDashboard({ supabase, onNavigateToForm }) {
 
       <section className="assessment-panel panel">
         <div className="assessment-panel-head"><div><span className="panel-kicker">Assessment log</span><h2>ประวัติการประเมิน</h2><p>แสดง {filteredAssessments.length} จาก {assessments.length} รายการ</p></div><div className="table-controls"><label className="search-box"><Icon name="search" size={17} /><input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="ค้นหาชื่อหรือชื่องาน" /></label><select value={selectedRisk} onChange={(event) => setSelectedRisk(event.target.value)}><option value="all">ทุกระดับความเสี่ยง</option><option value="attention">ระดับ 3–4 · ต้องติดตาม</option>{[1, 2, 3, 4].map((level) => <option value={level} key={level}>ระดับ {level} · {RISK[level].label}</option>)}</select></div></div>
-        {loading ? <div className="dashboard-state"><span className="loading-ring" />กำลังเรียกดูข้อมูลการประเมิน...</div> : error ? <div className="dashboard-state dashboard-state--error">{error}<button onClick={fetchDashboardData}>ลองอีกครั้ง</button></div> : filteredAssessments.length === 0 ? <div className="dashboard-state"><Icon name="clipboard" size={28} /><b>ยังไม่มีรายการที่ตรงกับเงื่อนไข</b><span>ลองปรับคำค้นหาหรือตัวกรองความเสี่ยง</span></div> : <div className="table-responsive"><table className="assessment-table"><thead><tr><th>ผู้ถูกประเมิน / งาน</th><th>วันที่ประเมิน</th><th>คะแนนขวา</th><th>คะแนนซ้าย</th><th>สถานะความเสี่ยง</th><th aria-label="ดูรายละเอียด" /></tr></thead><tbody>{filteredAssessments.map((item) => { const right = item.assessment_sides?.find((side) => side.side === 'right'); const left = item.assessment_sides?.find((side) => side.side === 'left'); const level = getHighestLevel(item); return <tr key={item.id}><td><div className="person-cell"><span className="person-avatar">{(item.assessees?.full_name || '?').slice(0, 1)}</span><div><b>{item.assessees?.full_name || 'ไม่ระบุชื่อ'}</b><small>{item.task_description || item.assessees?.position || 'ไม่ได้ระบุลักษณะงาน'}</small></div></div></td><td className="date-cell">{item.assessed_at ? new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(item.assessed_at)) : '–'}</td><td><span className={`side-score score--${right?.action_level || 1}`}>{right?.final_score ?? '–'}</span></td><td><span className={`side-score score--${left?.action_level || 1}`}>{left?.final_score ?? '–'}</span></td><td><span className={`risk-badge risk-badge--${RISK[level].color}`}><i />ระดับ {level} · {RISK[level].label}</span></td><td><button className="preview-button" onClick={() => setSelectedAssessment(item)}><Icon name="eye" size={16} />ดูผล</button></td></tr>; })}</tbody></table></div>}
+        {loading ? <div className="dashboard-state"><span className="loading-ring" />กำลังเรียกดูข้อมูลการประเมิน...</div> : error ? <div className="dashboard-state dashboard-state--error">{error}<button onClick={fetchDashboardData}>ลองอีกครั้ง</button></div> : filteredAssessments.length === 0 ? <div className="dashboard-state"><Icon name="clipboard" size={28} /><b>ยังไม่มีรายการที่ตรงกับเงื่อนไข</b><span>ลองปรับคำค้นหาหรือตัวกรองความเสี่ยง</span></div> : <div className="table-responsive"><table className="assessment-table"><thead><tr><th>ผู้ถูกประเมิน / งาน</th><th>วันที่ประเมิน</th><th>คะแนนขวา</th><th>คะแนนซ้าย</th><th>สถานะความเสี่ยง</th><th aria-label="ดูรายละเอียด" /></tr></thead><tbody>{filteredAssessments.map((item) => { const right = item.sides?.right; const left = item.sides?.left; const level = getHighestLevel(item); const assessedAt = toDate(item.assessedAt); return <tr key={item.id}><td><div className="person-cell"><span className="person-avatar">{(item.assesseeName || '?').slice(0, 1)}</span><div><b>{item.assesseeName || 'ไม่ระบุชื่อ'}</b><small>{item.taskDescription || item.assesseePosition || 'ไม่ได้ระบุลักษณะงาน'}</small></div></div></td><td className="date-cell">{assessedAt ? new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }).format(assessedAt) : '–'}</td><td><span className={`side-score score--${right?.actionLevel || 1}`}>{right?.finalScore ?? '–'}</span></td><td><span className={`side-score score--${left?.actionLevel || 1}`}>{left?.finalScore ?? '–'}</span></td><td><span className={`risk-badge risk-badge--${RISK[level].color}`}><i />ระดับ {level} · {RISK[level].label}</span></td><td><button className="preview-button" onClick={() => setSelectedAssessment(item)}><Icon name="eye" size={16} />ดูผล</button></td></tr>; })}</tbody></table></div>}
       </section>
       {selectedAssessment && <AssessmentPreview assessment={selectedAssessment} onClose={() => setSelectedAssessment(null)} />}
     </div>
@@ -142,15 +146,16 @@ export default function RulaDashboard({ supabase, onNavigateToForm }) {
 }
 
 function AssessmentPreview({ assessment, onClose }) {
-  const right = assessment.assessment_sides?.find((side) => side.side === 'right');
-  const left = assessment.assessment_sides?.find((side) => side.side === 'left');
+  const right = assessment.sides?.right;
+  const left = assessment.sides?.left;
   const level = getHighestLevel(assessment);
+  const assessedAt = toDate(assessment.assessedAt);
   const [exporting, setExporting] = useState(false);
 
   const handleExport = async () => {
     setExporting(true);
     try {
-      await exportAssessmentPdf(assessment, right, left, level);
+      await exportAssessmentPdf(assessment, right, left, level, assessedAt);
     } finally {
       setExporting(false);
     }
@@ -160,11 +165,11 @@ function AssessmentPreview({ assessment, onClose }) {
     <section className="score-preview-modal" role="dialog" aria-modal="true" aria-labelledby="score-preview-title" onMouseDown={(event) => event.stopPropagation()}>
       <button className="preview-close" onClick={onClose} aria-label="ปิด"><Icon name="close" size={19} /></button>
       <span className="preview-kicker">Assessment preview</span>
-      <h2 id="score-preview-title">{assessment.assessees?.full_name || 'ไม่ระบุชื่อ'}</h2>
-      <p className="preview-task">{assessment.task_description || assessment.assessees?.position || 'ไม่ได้ระบุลักษณะงาน'}</p>
+      <h2 id="score-preview-title">{assessment.assesseeName || 'ไม่ระบุชื่อ'}</h2>
+      <p className="preview-task">{assessment.taskDescription || assessment.assesseePosition || 'ไม่ได้ระบุลักษณะงาน'}</p>
       <div className={`preview-risk-banner preview-risk--${RISK[level].color}`}><span>ระดับความเสี่ยงสูงสุด</span><b>ระดับ {level} · {RISK[level].label}</b><small>{RISK[level].detail}</small></div>
       <div className="preview-score-grid"><PreviewSide label="ฝั่งขวา" side={right} /><PreviewSide label="ฝั่งซ้าย" side={left} /></div>
-      <p className="preview-footnote">ประเมินเมื่อ {assessment.assessed_at ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'long' }).format(new Date(assessment.assessed_at)) : 'ไม่ระบุวันที่'}</p>
+      <p className="preview-footnote">ประเมินเมื่อ {assessedAt ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'long' }).format(assessedAt) : 'ไม่ระบุวันที่'}</p>
       <div className="preview-actions"><button onClick={handleExport} disabled={exporting}>{exporting ? 'กำลังสร้าง PDF...' : 'ส่งออก PDF'}</button></div>
     </section>
   </div>;
@@ -172,9 +177,9 @@ function AssessmentPreview({ assessment, onClose }) {
 
 function PreviewSide({ label, side }) {
   if (!side) return <div className="preview-side-card"><span>{label}</span><b>ไม่มีข้อมูลคะแนน</b></div>;
-  return <div className={`preview-side-card preview-side--${side.action_level}`}>
-    <div><span>{label}</span><strong>{side.final_score}</strong><small>RULA score</small></div>
-    <dl><dt>ตาราง A</dt><dd>{side.table_a_score ?? '–'}</dd><dt>แขน/ข้อมือ</dt><dd>{side.wrist_arm_score ?? '–'}</dd><dt>ตาราง B</dt><dd>{side.table_b_score ?? '–'}</dd><dt>คอ/ลำตัว/ขา</dt><dd>{side.neck_trunk_leg_score ?? '–'}</dd></dl>
+  return <div className={`preview-side-card preview-side--${side.actionLevel}`}>
+    <div><span>{label}</span><strong>{side.finalScore}</strong><small>RULA score</small></div>
+    <dl><dt>ตาราง A</dt><dd>{side.tableAScore ?? '–'}</dd><dt>แขน/ข้อมือ</dt><dd>{side.wristArmScore ?? '–'}</dd><dt>ตาราง B</dt><dd>{side.tableBScore ?? '–'}</dd><dt>คอ/ลำตัว/ขา</dt><dd>{side.neckTrunkLegScore ?? '–'}</dd></dl>
   </div>;
 }
 
@@ -182,18 +187,18 @@ const escapeHtml = (value) => String(value ?? '–').replace(/[&<>'"]/g, (char) 
 
 function createPdfSide(label, side) {
   if (!side) return `<section class="side"><h3>${label}</h3><p>ไม่มีข้อมูลคะแนน</p></section>`;
-  return `<section class="side level-${side.action_level}"><div class="side-header"><span>${label}</span><strong>${side.final_score}</strong></div><small>RULA score · ระดับ ${side.action_level}</small><table><tbody><tr><td>ตาราง A</td><td>${side.table_a_score ?? '–'}</td></tr><tr><td>แขน/ข้อมือ</td><td>${side.wrist_arm_score ?? '–'}</td></tr><tr><td>ตาราง B</td><td>${side.table_b_score ?? '–'}</td></tr><tr><td>คอ/ลำตัว/ขา</td><td>${side.neck_trunk_leg_score ?? '–'}</td></tr></tbody></table></section>`;
+  return `<section class="side level-${side.actionLevel}"><div class="side-header"><span>${label}</span><strong>${side.finalScore}</strong></div><small>RULA score · ระดับ ${side.actionLevel}</small><table><tbody><tr><td>ตาราง A</td><td>${side.tableAScore ?? '–'}</td></tr><tr><td>แขน/ข้อมือ</td><td>${side.wristArmScore ?? '–'}</td></tr><tr><td>ตาราง B</td><td>${side.tableBScore ?? '–'}</td></tr><tr><td>คอ/ลำตัว/ขา</td><td>${side.neckTrunkLegScore ?? '–'}</td></tr></tbody></table></section>`;
 }
 
-async function exportAssessmentPdf(assessment, right, left, level) {
+async function exportAssessmentPdf(assessment, right, left, level, assessedAt) {
   const { jsPDF } = await import('jspdf');
   return new Promise((resolve, reject) => {
     const report = document.createElement('div');
-    const name = assessment.assessees?.full_name || 'ไม่ระบุชื่อ';
-    const date = assessment.assessed_at ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'long' }).format(new Date(assessment.assessed_at)) : 'ไม่ระบุวันที่';
+    const name = assessment.assesseeName || 'ไม่ระบุชื่อ';
+    const date = assessedAt ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'long' }).format(assessedAt) : 'ไม่ระบุวันที่';
     const safeName = name.replace(/[\\/:*?"<>|]/g, '-');
     report.style.cssText = 'position:fixed;left:-10000px;top:0;width:720px;padding:28px;background:#fff;color:#173f38;font-family:Sarabun,Arial,sans-serif;';
-    report.innerHTML = `<style>h1,h2,h3,strong{font-family:Kanit,Sarabun,Arial,sans-serif}h1{font-size:27px;margin:0;color:#0f766e}.eyebrow{font-size:11px;font-weight:700;letter-spacing:1px;color:#277e71;text-transform:uppercase}.person{padding:18px 0 15px;border-bottom:1px solid #cfe4de}.person h2{font-size:22px;margin:4px 0}.person p{margin:3px 0;color:#617e77}.risk{margin:18px 0;padding:13px 15px;border-radius:9px;background:#fff0e1;color:#a6561b}.risk b{display:block;font-size:17px}.scores{display:grid;grid-template-columns:1fr 1fr;gap:14px}.side{border:1px solid #d9e9e5;border-radius:10px;padding:14px}.side-header{display:flex;align-items:center;justify-content:space-between}.side-header span{font-weight:700;font-size:15px}.side-header strong{font-size:40px;line-height:1;color:#166f63}.side small{color:#718b84}table{width:100%;margin-top:13px;border-collapse:collapse;font-size:13px}td{padding:6px 0;border-top:1px solid #edf3f1}td:last-child{text-align:right;font-weight:700}.foot{margin-top:20px;padding-top:11px;border-top:1px solid #dbe9e5;color:#6f8982;font-size:11px}</style><div class="eyebrow">RULA Assessment System</div><h1>รายงานผลการประเมิน RULA</h1><section class="person"><h2>${escapeHtml(name)}</h2><p>${escapeHtml(assessment.task_description || assessment.assessees?.position || 'ไม่ได้ระบุลักษณะงาน')}</p><p>วันที่ประเมิน: ${escapeHtml(date)}</p></section><section class="risk"><span>ระดับความเสี่ยงสูงสุด</span><b>ระดับ ${level} · ${escapeHtml(RISK[level].label)}</b><small>${escapeHtml(RISK[level].detail)}</small></section><div class="scores">${createPdfSide('ฝั่งขวา', right)}${createPdfSide('ฝั่งซ้าย', left)}</div><p class="foot">สร้างจากระบบ RULA Assessment System</p>`;
+    report.innerHTML = `<style>h1,h2,h3,strong{font-family:Kanit,Sarabun,Arial,sans-serif}h1{font-size:27px;margin:0;color:#0f766e}.eyebrow{font-size:11px;font-weight:700;letter-spacing:1px;color:#277e71;text-transform:uppercase}.person{padding:18px 0 15px;border-bottom:1px solid #cfe4de}.person h2{font-size:22px;margin:4px 0}.person p{margin:3px 0;color:#617e77}.risk{margin:18px 0;padding:13px 15px;border-radius:9px;background:#fff0e1;color:#a6561b}.risk b{display:block;font-size:17px}.scores{display:grid;grid-template-columns:1fr 1fr;gap:14px}.side{border:1px solid #d9e9e5;border-radius:10px;padding:14px}.side-header{display:flex;align-items:center;justify-content:space-between}.side-header span{font-weight:700;font-size:15px}.side-header strong{font-size:40px;line-height:1;color:#166f63}.side small{color:#718b84}table{width:100%;margin-top:13px;border-collapse:collapse;font-size:13px}td{padding:6px 0;border-top:1px solid #edf3f1}td:last-child{text-align:right;font-weight:700}.foot{margin-top:20px;padding-top:11px;border-top:1px solid #dbe9e5;color:#6f8982;font-size:11px}</style><div class="eyebrow">RULA Assessment System</div><h1>รายงานผลการประเมิน RULA</h1><section class="person"><h2>${escapeHtml(name)}</h2><p>${escapeHtml(assessment.taskDescription || assessment.assesseePosition || 'ไม่ได้ระบุลักษณะงาน')}</p><p>วันที่ประเมิน: ${escapeHtml(date)}</p></section><section class="risk"><span>ระดับความเสี่ยงสูงสุด</span><b>ระดับ ${level} · ${escapeHtml(RISK[level].label)}</b><small>${escapeHtml(RISK[level].detail)}</small></section><div class="scores">${createPdfSide('ฝั่งขวา', right)}${createPdfSide('ฝั่งซ้าย', left)}</div><p class="foot">สร้างจากระบบ RULA Assessment System</p>`;
     document.body.appendChild(report);
     const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     pdf.html(report, {
