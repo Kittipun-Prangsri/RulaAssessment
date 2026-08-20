@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { auth } from '../lib/firebase';
 
 /**
  * RulaAuth
  * --------
  * หน้าเข้าสู่ระบบ / ลงทะเบียนผู้ประเมิน RULA
  */
-export default function RulaAuth({ supabase, onAuthSuccess }) {
+export default function RulaAuth({ onAuthSuccess }) {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -22,33 +24,24 @@ export default function RulaAuth({ supabase, onAuthSuccess }) {
 
     try {
       if (isRegister) {
-        // ลงทะเบียนผู้ใช้ใหม่
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: fullName || email.split('@')[0],
-            },
-          },
+        // ลงทะเบียนผู้ใช้ใหม่ผ่าน backend (สร้าง Firebase user + profile document พร้อมกัน)
+        const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, fullName: fullName || email.split('@')[0] }),
         });
 
-        if (error) throw error;
-        
-        setMessage('ลงทะเบียนสำเร็จ! กรุณาตรวจสอบอีเมลยืนยันการใช้งาน (หากเปิดระบบไว้) หรือเข้าสู่ระบบได้ทันที');
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || 'ลงทะเบียนไม่สำเร็จ');
+        }
+
+        setMessage('ลงทะเบียนสำเร็จ! เข้าสู่ระบบได้ทันที');
         setIsRegister(false);
       } else {
         // เข้าสู่ระบบ
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-
-        if (error) throw error;
-
-        if (data.session) {
-          onAuthSuccess(data.session);
-        }
+        const { user } = await signInWithEmailAndPassword(auth, email, password);
+        onAuthSuccess(user);
       }
     } catch (err) {
       console.error('Auth error:', err);
@@ -120,9 +113,9 @@ export default function RulaAuth({ supabase, onAuthSuccess }) {
         </form>
 
         <div className="auth-footer">
-          <button 
-            type="button" 
-            className="btn-link" 
+          <button
+            type="button"
+            className="btn-link"
             onClick={() => {
               setIsRegister(!isRegister);
               setMessage('');

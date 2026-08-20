@@ -7,7 +7,7 @@ const dotenv = require('dotenv');
 dotenv.config();
 
 // ============================================================
-// นำเข้า shared singleton (Supabase client + RULA cache)
+// นำเข้า shared singleton (Firebase Admin client + RULA cache)
 // ============================================================
 const { loadRulaTables, getRulaTables, getCachedAt } = require('./rulaCache');
 
@@ -23,6 +23,9 @@ app.use(express.json());
 const assessmentsRouter = require('./routes/assessments');
 app.use('/api/assessments', assessmentsRouter);
 
+const authRouter = require('./routes/auth');
+app.use('/api/auth', authRouter);
+
 // Health check — แสดงสถานะ cache ด้วย
 app.get('/api/health', (req, res) => {
   res.json({
@@ -33,14 +36,14 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Reload RULA tables จาก Supabase โดยไม่ต้อง restart server
+// Reload RULA tables จาก Firestore โดยไม่ต้อง restart server
 // TODO: เพิ่ม middleware ตรวจ admin auth ก่อน deploy production
 app.post('/api/admin/reload-rula-tables', async (req, res) => {
   try {
     await loadRulaTables();
     res.json({
       success: true,
-      message: 'RULA tables reloaded from Supabase',
+      message: 'RULA tables reloaded from Firestore',
       cachedAt: getCachedAt()?.toISOString(),
     });
   } catch (err) {
